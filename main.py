@@ -15,15 +15,44 @@ valid default line and still exits 0.
 """
 
 import hashlib
+import os
 import re
 import sys
+from pathlib import Path
 
 MAX_LEN = 160
 
 FALLBACK = (
-    "I rang at 6, you punched snooze nine times — I'm an alarm clock, "
-    "not your life coach!"
+    "You hit snooze nine times, so I filed a workplace injury claim — "
+    "I rang at 6, I'm an alarm clock, not your life coach!"
 )
+ENTRY_FILE = Path(__file__).resolve().parent / "entry.txt"
+
+
+def load_entry():
+    """Submitted line from entry.txt if valid, else the identical fallback."""
+    try:
+        candidate = ENTRY_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return FALLBACK
+    if candidate and "\n" not in candidate and len(candidate) <= MAX_LEN:
+        return candidate
+    return FALLBACK
+
+
+def mirror(entry):
+    """Best-effort write /output/entry.txt (+ $MAKEFUN_OUTPUT_DIR); never raise."""
+    targets = []
+    if os.environ.get("MAKEFUN_OUTPUT_DIR"):
+        targets.append(Path(os.environ["MAKEFUN_OUTPUT_DIR"]))
+    targets.append(Path("/output"))
+    for target in targets:
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            (target / "entry.txt").write_text(entry + "\n", encoding="utf-8")
+            (target / "output.txt").write_text(entry + "\n", encoding="utf-8")
+        except OSError:
+            pass
 
 # Every line is first-person alarm clock, one line, <= 160 chars
 # (enforced by --self-test and by validate() at runtime).
@@ -142,10 +171,15 @@ def main(argv):
 
             if select.select([sys.stdin], [], [], 0)[0]:
                 message = sys.stdin.read().strip()
-        print(validate(pick(message)))
+        # No message = the submitted entry itself, deterministically.
+        entry = validate(load_entry()) if not message.strip() else validate(pick(message))
+        mirror(entry)
+        print(entry)
     except Exception:
         # Fallback: never crash, never print an invalid line.
-        print(validate(FALLBACK))
+        entry = validate(FALLBACK)
+        mirror(entry)
+        print(entry)
     return 0
 
 
